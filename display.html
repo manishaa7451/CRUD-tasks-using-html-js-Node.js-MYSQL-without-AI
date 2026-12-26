@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>JavaScript Display & Dialog Functions Practice</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; line-height: 1.6; }
+    button { margin: 5px; padding: 8px 14px; cursor: pointer; }
+    #output-box {
+      margin-top: 15px;
+      padding: 15px;
+      border: 2px solid #333;
+      background-color: #f4f4f4;
+      min-height: 40px;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>JavaScript Display & Dialog Practice</h2>
+  <p>Click a button below to test each method (press <strong>F12</strong> to see Console output):</p>
+
+  <!-- Buttons to practice each method -->
+  <button onclick="practiceConsole()">1. console.log()</button>
+  <button onclick="practiceTextContent()">2. textContent</button>
+  <button onclick="practiceInnerHTML()">3. innerHTML</button>
+  <button onclick="practiceAlert()">4. alert()</button>
+  <button onclick="practiceConfirm()">5. confirm()</button>
+  <button onclick="practicePrompt()">6. prompt()</button>
+  <button onclick="practiceDocumentWrite()">7. document.write() (Caution!)</button>
+
+  <!-- Target HTML element for textContent & innerHTML -->
+  <div id="output-box">Output will appear here...</div>
+
+  <script>
+    const outputBox = document.getElementById("output-box");
+
+    // 1. console.log() - Prints in Browser Developer Tools -> Console tab
+    function practiceConsole() {
+      const student = { name: "Raghav", course: "BCA" };
+      console.log("Simple message: Hello from console.log!");
+      console.table(student); // Bonus: prints objects as a neat table
+      outputBox.textContent = "Checked! Open Developer Tools (F12 -> Console) to see the output.";
+    }
+
+    // 2. textContent - Inserts plain text safely (ignores HTML tags)
+    function practiceTextContent() {
+      outputBox.textContent = "<b>This stays plain text</b> because textContent does not parse HTML.";
+    }
+
+    // 3. innerHTML - Inserts and renders actual HTML tags
+    function practiceInnerHTML() {
+      outputBox.innerHTML = "<strong style='color: green;'>Success!</strong> <em>innerHTML</em> renders HTML tags.";
+    }
+
+    // 4. alert() - Shows a simple pop-up message box
+    function practiceAlert() {
+      alert("This is an alert() box! Click OK to continue.");
+    }
+
+    // 5. confirm() - Asks OK (true) or Cancel (false)
+    function practiceConfirm() {
+      const userChoice = confirm("Do you want to clear the output box?");
+      if (userChoice === true) {
+        outputBox.textContent = "Output cleared! (User clicked OK -> true)";
+      } else {
+        outputBox.textContent = "Action cancelled! (User clicked Cancel -> false)";
+      }
+    }
+
+    // 6. prompt() - Takes text input from the user
+    function practicePrompt() {
+      const userName = prompt("Enter your name:", "Student");
+      const ageInput = prompt("Enter your age:");
+
+      if (userName === null || ageInput === null) {
+        outputBox.textContent = "You clicked Cancel.";
+        return;
+      }
+
+      // Converting string input from prompt() into a Number
+      const nextYearAge = Number(ageInput) + 1;
+      outputBox.innerHTML = `Hello <strong>${userName}</strong>! Next year you will be <strong>${nextYearAge}</strong>.`;
+    }
+
+    // 7. document.write() - Overwrites the entire webpage if called after page load
+    function practiceDocumentWrite() {
+      document.write("<h2>Entire page overwritten!</h2><p>Refresh the page (F5) to bring your buttons back.</p>");
+    }
+  </script>
+
+</body>
+</html>
