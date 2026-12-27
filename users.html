@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registered Users</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: Arial, sans-serif;
+            color: #1f2937;
+            background: #f3f6fa;
+        }
+
+        body {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 32px 20px;
+        }
+
+        .page-header, .toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+
+        .page-header {
+            margin-bottom: 24px;
+        }
+
+        h1 {
+            margin: 0 0 6px;
+        }
+
+        .subtitle, #status {
+            color: #5b6573;
+        }
+
+        a {
+            color: #175cd3;
+            font-weight: 600;
+        }
+
+        .card {
+            padding: 22px;
+            border: 1px solid #e1e7ef;
+            border-radius: 12px;
+            background: #fff;
+            box-shadow: 0 4px 16px #172b4d0d;
+        }
+
+        .toolbar {
+            margin-bottom: 16px;
+        }
+
+        #search {
+            width: min(100%, 360px);
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            font: inherit;
+        }
+
+        button {
+            padding: 10px 14px;
+            border: 0;
+            border-radius: 7px;
+            background: #175cd3;
+            color: #fff;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1249a8;
+        }
+
+        button:disabled {
+            cursor: wait;
+            opacity: .65;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        th, td {
+            padding: 12px 14px;
+            border-bottom: 1px solid #e8edf3;
+        }
+
+        th {
+            background: #f8fafc;
+            color: #475467;
+        }
+
+        th button {
+            padding: 0;
+            background: transparent;
+            color: inherit;
+            text-align: left;
+        }
+
+        th button:hover {
+            background: transparent;
+            color: #175cd3;
+        }
+
+        tbody tr:hover {
+            background: #f8fbff;
+        }
+
+        #status {
+            min-height: 1.25em;
+            margin: 0 0 12px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 20px 12px;
+            }
+
+            .page-header, .toolbar {
+                align-items: stretch;
+                flex-direction: column;
+            }
+
+            .card {
+                padding: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="page-header">
+        <div>
+            <h1>Registered Users</h1>
+            <div class="subtitle">Browse and search the users in your database.</div>
+        </div>
+        <a href="/index.html">Register a new user</a>
+    </header>
+
+    <main class="card">
+        <div class="toolbar">
+            <input
+                id="search"
+                type="search"
+                placeholder="Search by name or email..."
+                aria-label="Search users by name or email"
+                oninput="renderUsers()"
+            >
+            <button id="refresh" type="button" onclick="loadUsers()">Refresh list</button>
+        </div>
+
+        <p id="status" role="status" aria-live="polite">Loading users...</p>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col" aria-sort="none"><button type="button" onclick="sortUsers('id')">ID</button></th>
+                        <th scope="col" aria-sort="none"><button type="button" onclick="sortUsers('FIRSTNAME')">First name</button></th>
+                        <th scope="col" aria-sort="none"><button type="button" onclick="sortUsers('LASTNAME')">Last name</button></th>
+                        <th scope="col" aria-sort="none"><button type="button" onclick="sortUsers('email')">Email</button></th>
+                    </tr>
+                </thead>
+                <tbody id="users-list"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>
+        let users = [];
+        let sortField = 'id';
+        let sortDirection = 'descending';
+        let loadError = '';
+
+        async function loadUsers() {
+            const status = document.getElementById('status');
+            const refreshButton = document.getElementById('refresh');
+            refreshButton.disabled = true;
+            status.textContent = 'Loading users...';
+            loadError = '';
+
+            try {
+                const response = await fetch('/api/users');
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.message || 'Could not load users');
+                }
+
+                users = result;
+                renderUsers();
+            } catch (error) {
+                users = [];
+                loadError = error.message;
+                renderUsers();
+            } finally {
+                refreshButton.disabled = false;
+            }
+        }
+
+        function renderUsers() {
+            const status = document.getElementById('status');
+            const usersList = document.getElementById('users-list');
+            const searchTerm = document.getElementById('search').value.trim().toLowerCase();
+
+            usersList.replaceChildren();
+
+            if (loadError) {
+                status.textContent = `Error: ${loadError}`;
+                return;
+            }
+
+            const filteredUsers = users.filter((user) =>
+                [user.FIRSTNAME, user.LASTNAME, user.email]
+                    .some((value) => String(value || '').toLowerCase().includes(searchTerm))
+            );
+
+            filteredUsers.sort((first, second) => {
+                const firstValue = first[sortField];
+                const secondValue = second[sortField];
+                const comparison = sortField === 'id'
+                    ? Number(firstValue) - Number(secondValue)
+                    : String(firstValue || '').localeCompare(String(secondValue || ''), undefined, { sensitivity: 'base' });
+
+                return sortDirection === 'ascending' ? comparison : -comparison;
+            });
+
+            document.querySelectorAll('thead th').forEach((heading) => {
+                heading.setAttribute('aria-sort', 'none');
+            });
+            const sortIndex = ['id', 'FIRSTNAME', 'LASTNAME', 'email'].indexOf(sortField);
+            document.querySelectorAll('thead th')[sortIndex]
+                .setAttribute('aria-sort', sortDirection);
+
+            if (users.length === 0) {
+                status.textContent = 'No users found. Register a user to see them here.';
+                return;
+            }
+
+            if (filteredUsers.length === 0) {
+                status.textContent = 'No users match your search.';
+                return;
+            }
+
+            filteredUsers.forEach((user) => {
+                const row = document.createElement('tr');
+                [user.id, user.FIRSTNAME, user.LASTNAME, user.email].forEach((value) => {
+                    const cell = document.createElement('td');
+                    cell.textContent = value ?? '';
+                    row.appendChild(cell);
+                });
+                usersList.appendChild(row);
+            });
+
+            status.textContent = `Showing ${filteredUsers.length} of ${users.length} user(s).`;
+        }
+
+        function sortUsers(field) {
+            if (sortField === field) {
+                sortDirection = sortDirection === 'ascending' ? 'descending' : 'ascending';
+            } else {
+                sortField = field;
+                sortDirection = field === 'id' ? 'descending' : 'ascending';
+            }
+
+            renderUsers();
+        }
+
+        loadUsers();
+    </script>
+</body>
+</html>

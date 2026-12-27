@@ -1,42 +1,63 @@
 const express = require('express');
-const MYSQL = require('mysql2');
+const mysql = require('mysql2');
+
 const app = express();
 app.use(express.json());
-const db = MYSQL.createConnection({
+app.use(express.urlencoded({ extended: true }));
+app.use(express.static(__dirname));
+
+app.get('/.well-known/appspecific/com.chrome.devtools.json', (req, res) => {
+    res.status(204).end();
+});
+
+const db = mysql.createConnection({
     host: 'localhost',
     user: 'root',
     password: '',
-    database: 'crud_task' 
+    database: 'crud_task'
 });
-db.connect((err) => {
-    if (err) {
-        throw err;
-        console .log('connect to MYQSL database');
-    }
-    } )
-    app.post('/register', (req, res) => {
-    const { FIRSTNAME, LASTNAME, email, password } = req.body;
-    const insertsql = 'INSERT INTO users (FIRSTNAME, LASTNAME, email, password) VALUES (FIRSTNAME, LASTNAME, email , password)';
 
-
-
-})
-
-db.query(inssql),(error,result => {
+db.connect((error) => {
     if (error) {
-        console.error('Error');
-
-
-    return result.status(500).json({message: ' database error' });
-
-    }else{
-        res.json({ message: 'User registered successfully' });
-
+        console.error('Could not connect to MySQL database:', error.message);
+        return;
     }
+
+    console.log('Connected to MySQL database');
 });
 
+app.get('/api/users', (req, res) => {
+    const selectSql = 'SELECT id, FIRSTNAME, LASTNAME, email FROM users ORDER BY id DESC';
 
-    app.listen(3000, () => {
-        console.log('server is running on port 3000');
-        console.log('Register at: http://localhost:3000/register');
+    db.query(selectSql, (error, users) => {
+        if (error) {
+            console.error('Database error:', error.message);
+            return res.status(500).json({ message: 'Could not retrieve users' });
+        }
+
+        return res.json(users);
     });
+});
+
+app.post('/register', (req, res) => {
+    const { firstname, lastname, email, password } = req.body;
+
+    if (!firstname || !lastname || !email || !password) {
+        return res.status(400).json({ message: 'All fields are required' });
+    }
+
+    const insertSql = 'INSERT INTO users (FIRSTNAME, LASTNAME, email, password) VALUES (?, ?, ?, ?)';
+
+    db.query(insertSql, [firstname, lastname, email, password], (error) => {
+        if (error) {
+            console.error('Database error:', error.message);
+            return res.status(500).json({ message: 'Database error' });
+        }
+
+        return res.status(201).json({ message: 'User registered successfully' });
+    });
+});
+
+app.listen(3000, () => {
+    console.log('Server is running at http://localhost:3000');
+});

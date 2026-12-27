@@ -4,7 +4,8 @@
 <script src="script.js"></script>
 </head>
     <body>
-       <form method="POST" id="regID" onsubmit="return validateForm()">
+       <h1>Register User</h1>
+       <form method="POST" action="/register" id="regID" onsubmit="return validateForm(event)">
             <input type="text" name="FIRSTNAME" placeholder="FIRSTNAME" id = "FIRSTNAME" >
             <br> <br>
              <input type="text" name="LASTNAME" placeholder="LASTNAME" id = "LASTNAME">
@@ -15,5 +16,6 @@
               <br> <br>
               <input type="submit" value="Submit">
        </form>
+       <p><a href="/users.html">View registered users</a></p>
     </body>
 </html>
