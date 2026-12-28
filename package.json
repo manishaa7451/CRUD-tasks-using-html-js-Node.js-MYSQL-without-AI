@@ -20,6 +20,7 @@
   },
   "homepage": "https://github.com/manishaa7451/CRUD-tasks-using-html-js-Node.js-MYSQL-without-AI#readme",
   "dependencies": {
+    "cors": "^2.8.6",
     "express": "^5.3.0",
     "mysql2": "^3.27.0"
   }

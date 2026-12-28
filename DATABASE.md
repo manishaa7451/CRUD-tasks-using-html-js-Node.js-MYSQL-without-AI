@@ -1,0 +1,182 @@
+# Database Guide
+
+This guide describes the MySQL side of the user CRUD application: how its database is created, what each column means, how the Node.js server runs queries, and how JSON values move between the API and SQL rows.
+
+## Connection and pool
+
+`server.js` imports `mysql2/promise` and creates a connection pool. The pool reuses connections rather than opening a new TCP connection for every API request.
+
+```js
+const pool = mysql.createPool({
+    host: process.env.DB_HOST || 'localhost',
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '',
+    database: process.env.DB_NAME || 'crud_task',
+    waitForConnections: true,
+    connectionLimit: 10
+});
+```
+
+Configure credentials through `DB_HOST`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`. The defaults are for a local development setup, not production. Do not commit real credentials. `mysql2/promise` makes query calls return promises, which the API awaits using `async`/`await`.
+
+## Database creation
+
+Create the database once in MySQL Workbench or a MySQL shell:
+
+```sql
+CREATE DATABASE crud_task
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+```
+
+`utf8mb4` supports the full range of Unicode characters. The configured collation controls text comparisons and ordering; on common MySQL installations, this collation compares strings case-insensitively.
+
+## Table schema
+
+At startup, `startServer()` executes:
+
+```sql
+CREATE TABLE IF NOT EXISTS users (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    FIRSTNAME VARCHAR(100) NOT NULL,
+    LASTNAME VARCHAR(100) NOT NULL,
+    email VARCHAR(254) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+| Column | Type / constraint | Meaning |
+| --- | --- | --- |
+| `id` | `INT UNSIGNED`, auto-increment primary key | Stable numeric identifier used by update/delete routes |
+| `FIRSTNAME` | `VARCHAR(100) NOT NULL` | Required first name |
+| `LASTNAME` | `VARCHAR(100) NOT NULL` | Required last name |
+| `email` | `VARCHAR(254) NOT NULL UNIQUE` | Required email, intended to identify an account uniquely |
+| `password` | `VARCHAR(255) NOT NULL` | Salted `scrypt` representation; never returned by the list API |
+| `created_at` | `TIMESTAMP DEFAULT CURRENT_TIMESTAMP` | Database-assigned creation time |
+
+`PRIMARY KEY` uniquely identifies a row and creates an index for ID lookups. `UNIQUE` makes MySQL reject duplicate email values and creates a unique index. `NOT NULL` prevents missing required values. `AUTO_INCREMENT` assigns the next ID without the client choosing one.
+
+### Important existing-table behavior
+
+`CREATE TABLE IF NOT EXISTS` only creates the table when it is absent. It does not add a missing unique constraint, rename columns, change data types, or migrate old password values. Before applying schema changes to existing data:
+
+1. Back up the database.
+2. Inspect the current schema with `DESCRIBE users;` or `SHOW CREATE TABLE users;`.
+3. Find and decide how to resolve duplicate emails before adding a unique index.
+4. Review old password rows. New passwords are stored as scrypt hashes; existing rows are not automatically converted.
+
+The API also checks email duplicates before writes and handles MySQL duplicate-key errors, but the schema's unique index remains important to prevent concurrent requests from inserting the same email. On an old database with duplicates and no unique index, the API pre-check returns 409 when it sees an existing email, but there is no database-level guarantee against a race between simultaneous requests.
+
+## SQL operations
+
+The server uses parameterized queries. A `?` is a value placeholder; `mysql2` binds the separate values array. Never build SQL by concatenating untrusted form values into the query string.
+
+### 1. Create the table at startup
+
+The server sends the `CREATE TABLE IF NOT EXISTS` statement before calling `app.listen()`. If database connection or table initialization fails, the server logs the failure and exits with a non-zero status rather than accepting API traffic without its database.
+
+### 2. Read all public user fields
+
+```sql
+SELECT id, FIRSTNAME AS firstname, LASTNAME AS lastname, email
+FROM users
+ORDER BY id DESC;
+```
+
+`AS firstname` and `AS lastname` make row property names match the frontend's lowercase field names. The query intentionally does not select `password`. `ORDER BY id DESC` places newer IDs first. The route returns the resulting rows as a JSON array.
+
+### 3. Check email before create
+
+```sql
+SELECT id FROM users WHERE email = ? LIMIT 1;
+```
+
+The parameter is `[user.email]`. If the result has at least one row, the API returns HTTP 409 without trying an insert. `LIMIT 1` is enough because the route only needs to know whether a match exists.
+
+### 4. Insert a user
+
+```sql
+INSERT INTO users (FIRSTNAME, LASTNAME, email, password)
+VALUES (?, ?, ?, ?);
+```
+
+The values are `[user.firstname, user.lastname, user.email, passwordHash]`. The ID is generated by MySQL. The API uses `result.insertId` in its 201 response. The plaintext password is never used as the insert value: the route creates a random salt, runs Node.js `crypto.scrypt`, and stores a string in the format `scrypt$salt$derived-key-hex`.
+
+### 5. Check email before update
+
+```sql
+SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1;
+```
+
+The values are `[user.email, id]`. The ID exclusion permits the user to keep their own email while preventing them from taking an email already associated with a different ID. A match produces HTTP 409.
+
+### 6. Update a user
+
+The base query is:
+
+```sql
+UPDATE users
+SET FIRSTNAME = ?, LASTNAME = ?, email = ?
+WHERE id = ?;
+```
+
+For an update with a new password, the server inserts `, password = ?` before `WHERE` and binds the new salted hash. For an update without a password, the password assignment is omitted. Therefore a blank password field does not blank or overwrite the database value.
+
+The route checks `affectedRows`. When it is zero, MySQL can mean either “no row matched” or “the row matched but values were unchanged.” The server runs `SELECT id FROM users WHERE id = ?` to distinguish those cases; it returns 404 only if that follow-up query finds no row.
+
+### 7. Delete a user
+
+```sql
+DELETE FROM users WHERE id = ?;
+```
+
+The value is `[id]`. If `affectedRows` is zero, the API returns 404; otherwise it returns a success message. The delete is permanent in this example. The frontend asks for confirmation before sending it.
+
+## Request-to-row data path
+
+1. The browser builds a JavaScript object from form fields and sends JSON.
+2. Express parses the JSON body into `req.body`.
+3. Backend validation trims names, normalizes email to lowercase, checks required values and length limits, and validates record IDs.
+4. The route passes field values in a separate array to `pool.execute(sql, values)`.
+5. MySQL enforces column constraints and runs the statement.
+6. `mysql2` returns rows or a result object; the Express handler turns public results into JSON.
+7. The browser reads the JSON, checks the HTTP status, and refreshes the visible list.
+
+Passwords are excluded from read responses. Hashing prevents recovering a password directly from the stored value, but it does not encrypt the password while it travels over plain HTTP. Use HTTPS for deployed applications.
+
+## Useful inspection queries
+
+```sql
+-- Confirm the selected database and list tables
+SELECT DATABASE();
+SHOW TABLES;
+
+-- Inspect columns and indexes
+DESCRIBE users;
+SHOW CREATE TABLE users;
+SHOW INDEX FROM users;
+
+-- Count user rows
+SELECT COUNT(*) AS user_count FROM users;
+
+-- Check duplicate email values before adding a unique index
+SELECT email, COUNT(*) AS duplicate_count
+FROM users
+GROUP BY email
+HAVING COUNT(*) > 1;
+
+-- Inspect only public fields; avoid selecting password in routine checks
+SELECT id, FIRSTNAME, LASTNAME, email, created_at
+FROM users
+ORDER BY id DESC;
+```
+
+## Error mapping
+
+- MySQL `ER_DUP_ENTRY` becomes HTTP 409 with a duplicate-email message.
+- Other query errors are logged on the server and become a generic JSON HTTP 500 response. Database details are not sent to the browser.
+- Invalid request values are rejected before SQL and return HTTP 400.
+- Missing IDs on update/delete return HTTP 404.
+
+See [README.md](README.md) for installation and startup steps, and [INTERVIEW_QA.md](INTERVIEW_QA.md) for project interview questions.
